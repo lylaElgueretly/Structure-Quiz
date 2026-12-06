@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Structure and Punctuation Quiz</title>
+<style>
+  :root { --ink:#1f2933; --muted:#52606d; --line:#d9e2ec; --accent:#2457a6; --ok:#1b7a2f; --bad:#b3261e; --bg:#f5f7fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; color:var(--ink); background:var(--bg); line-height:1.45; }
+  .wrap { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:1.35rem; margin:0 0 6px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:0 0 14px; }
+  label { display:block; font-weight:bold; margin:10px 0 4px; }
+  input[type=text] { width:100%; padding:9px 10px; font-size:1rem; border:1px solid #bcccdc; border-radius:6px; }
+  button { font-size:1rem; padding:10px 18px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin:6px 8px 0 0; }
+  button.secondary { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.55; cursor:default; }
+  .muted { color:var(--muted); }
+  .error { color:var(--bad); font-weight:bold; margin-top:8px; }
+  .hidden { display:none; }
+  .tag { display:inline-block; font-size:.75rem; font-weight:bold; text-transform:uppercase; letter-spacing:.04em; padding:2px 8px; border-radius:10px; background:#e6eefb; color:var(--accent); }
+  .tag.report { background:#e8f5ec; color:var(--ok); }
+  .passage { background:var(--bg); border-left:4px solid var(--accent); padding:8px 12px; margin:8px 0; font-style:italic; }
+  .opt { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:6px; margin:6px 0; cursor:pointer; }
+  .opt input { margin-top:3px; }
+  .opt.sel { border-color:var(--accent); background:#f0f5fd; }
+  .q.missing { border-color:var(--bad); }
+  .big { font-size:2rem; font-weight:bold; margin:4px 0; }
+  .warn { background:#fff6e5; border:1px solid #f0c36d; border-radius:6px; padding:10px 12px; margin-top:10px; }
+  .res-ok { color:var(--ok); font-weight:bold; }
+  .res-bad { color:var(--bad); font-weight:bold; }
+  .why { margin-top:6px; padding:8px 10px; background:#fdf1f0; border-radius:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1 id="title">Loading quiz&hellip;</h1>
+  <p class="muted" id="subtitle"></p>
+
+  <!-- Sign in -->
+  <div id="screen-login" class="card hidden">
+    <div id="idBox">
+      <label for="sid">Student ID</label>
+      <input type="text" id="sid" autocomplete="off">
+      <p class="muted">Use the same ID every time so all your attempts are recorded together.</p>
+    </div>
+    <label for="name">Full name</label>
+    <input type="text" id="name" autocomplete="off">
+    <label for="cls">Class</label>
+    <input type="text" id="cls" autocomplete="off">
+    <button id="startBtn">Start</button>
+    <div id="loginErr" class="error"></div>
+  </div>
+
+  <!-- Quiz -->
+  <div id="screen-quiz" class="hidden">
+    <div class="card"><b id="attemptInfo"></b><br><span class="muted">Answer every question, then press Submit. You will see your score, but not which answers were wrong.</span></div>
+    <div id="questions"></div>
+    <div class="card">
+      <button id="submitBtn">Submit answers</button>
+      <div id="quizErr" class="error"></div>
+    </div>
+  </div>
+
+  <!-- Score -->
+  <div id="screen-score" class="card hidden">
+    <div class="muted" id="scoreAttempt"></div>
+    <div class="big" id="scoreBig"></div>
+    <div id="scoreNote" class="muted"></div>
+    <div id="retryBox">
+      <div class="warn">You can try again to improve your score. If you choose <b>Finish and see answers</b>, you will <b>not</b> be able to submit again.</div>
+      <button id="retryBtn">Try again</button>
+      <button id="finishBtn" class="secondary">Finish and see answers</button>
+    </div>
+    <div id="noRetryBox" class="hidden">
+      <p>You have used all of your attempts.</p>
+      <button id="finishBtn2">See my answers</button>
+    </div>
+    <div id="confirmBox" class="warn hidden">
+      <b>Are you sure?</b> Once the answers are shown you cannot submit again.<br>
+      <button id="confirmYes">Yes, show the answers</button>
+      <button id="confirmNo" class="secondary">Go back</button>
+    </div>
+    <div id="scoreErr" class="error"></div>
+  </div>
+
+  <!-- Review -->
+  <div id="screen-review" class="hidden">
+    <div class="card">
+      <div class="muted" id="revWho"></div>
+      <div class="big" id="revScore"></div>
+      <div class="muted" id="revNote"></div>
+      <button id="pdfBtn">Download my answers (PDF)</button>
+      <div id="pdfMsg" class="muted"></div>
+    </div>
+    <div id="reviewList"></div>
+  </div>
+</div>
+
+<script>
+  /* ===== TEACHER: paste your Apps Script Web app URL (ends in /exec) between the quotes ===== */
+  var API_URL = '';
+  /* ========================================================================================== */
+
+  var QUIZ = null;
+  var student = { studentId: '', name: '', cls: '' };
+  var answers = {};
+  var currentAttempt = 1;
+
+  function $(id) { return document.getElementById(id); }
+  function show(id) {
+    ['screen-login', 'screen-quiz', 'screen-score', 'screen-review'].forEach(function (s) { $(s).classList.add('hidden'); });
+    $(id).classList.remove('hidden');
+    window.scrollTo(0, 0);
+  }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function api(action, extra) {
+    var body = { action: action, student: student };
+    for (var k in (extra || {})) body[k] = extra[k];
+    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) { if (!r.ok) throw new Error(r.error); return r.data; });
+  }
+  function call(action, extra, ok, errBox, btn) {
+    if (btn) btn.disabled = true;
+    if (errBox) $(errBox).textContent = '';
+    api(action, extra).then(function (r) { if (btn) btn.disabled = false; ok(r); })
+      .catch(function (e) {
+        if (btn) btn.disabled = false;
+        var m = (e && e.message) ? e.message : String(e);
+        if (/Failed to fetch|NetworkError|Load failed|JSON/i.test(m)) m = 'Could not reach the results sheet. Check your internet connection and try again.';
+        if (errBox) $(errBox).textContent = m;
+      });
+  }
+  function fatal(msg) {
+    $('title').textContent = 'The quiz could not load';
+    $('subtitle').innerHTML = '';
+    $('subtitle').appendChild(el('span', 'error', msg));
+  }
+
+  /* ---------- Load ---------- */
+  if (!API_URL) {
+    fatal('Teacher: open quiz.html in a text editor and paste your Apps Script Web app link (ending in /exec) into API_URL.');
+  } else {
+    api('quiz').then(function (q) {
+      QUIZ = q;
+      $('title').textContent = q.title;
+      $('subtitle').textContent = q.questions.length + ' questions. You have ' + q.maxAttempts + ' attempts. ' +
+        (q.gradePolicy === 'BEST' ? 'Your best score counts.' : 'Your latest score counts.');
+      buildQuestions();
+      show('screen-login');
+    }).catch(function (e) {
+      fatal('Could not connect to the results sheet (' + e.message + '). Teacher: check the link in API_URL and that the web app access is set to Anyone.');
+    });
+  }
+
+  /* ---------- Sign in ---------- */
+  $('startBtn').onclick = function () {
+    student = { studentId: $('sid').value, name: $('name').value, cls: $('cls').value };
+    call('start', null, function (s) {
+      student.name = s.name; student.cls = s.cls;
+      if (s.revealed) { loadReview(); return; }
+      if (s.attemptsLeft <= 0) { showScore({ score: s.lastScore, total: s.total, attempt: s.attemptsUsed, attemptsLeft: 0 }); return; }
+      startQuiz(s.attemptsUsed + 1);
+    }, 'loginErr', $('startBtn'));
+  };
+
+  /* ---------- Quiz ---------- */
+  function buildQuestions() {
+    var box = $('questions');
+    QUIZ.questions.forEach(function (q, i) {
+      var card = el('div', 'card q'); card.id = 'card-' + q.id;
+      card.appendChild(el('span', 'tag' + (q.type === 'Report' ? ' report' : ''), q.type));
+      card.appendChild(el('p', null, (i + 1) + '. Read the text.'));
+      card.appendChild(el('div', 'passage', q.passage));
+      card.appendChild(el('p', null, q.prompt)).style.fontWeight = 'bold';
+      q.options.forEach(function (o) {
+        var lab = el('label', 'opt'); lab.style.fontWeight = 'normal';
+        var r = document.createElement('input');
+        r.type = 'radio'; r.name = q.id; r.value = o.letter;
+        r.onchange = function () {
+          answers[q.id] = o.letter;
+          card.classList.remove('missing');
+          card.querySelectorAll('.opt').forEach(function (x) { x.classList.remove('sel'); });
+          lab.classList.add('sel');
+        };
+        lab.appendChild(r);
+        lab.appendChild(el('span', null, o.letter + ') ' + o.text));
+        card.appendChild(lab);
+      });
+      box.appendChild(card);
+    });
+  }
+
+  function startQuiz(attemptNo) {
+    currentAttempt = attemptNo;
+    $('attemptInfo').textContent = 'Attempt ' + attemptNo + ' of ' + QUIZ.maxAttempts;
+    show('screen-quiz');
+  }
+
+  $('submitBtn').onclick = function () {
+    var missing = QUIZ.questions.filter(function (q) { return !answers[q.id]; });
+    if (missing.length) {
+      missing.forEach(function (q) { $('card-' + q.id).classList.add('missing'); });
+      $('quizErr').textContent = 'Please answer every question. Missing: ' + missing.map(function (q) { return q.id; }).join(', ');
+      $('card-' + missing[0].id).scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    call('submit', { answers: answers }, showScore, 'quizErr', $('submitBtn'));
+  };
+
+  /* ---------- Score ---------- */
+  function showScore(r) {
+    currentAttempt = r.attempt;
+    $('scoreAttempt').textContent = 'Attempt ' + r.attempt + ' of ' + QUIZ.maxAttempts;
+    $('scoreBig').textContent = r.score + ' / ' + r.total + ' (' + Math.round(100 * r.score / r.total) + '%)';
+    $('scoreNote').textContent = (r.finalScore != null && QUIZ.gradePolicy === 'BEST')
+      ? 'Your best score so far: ' + r.finalScore + ' / ' + r.total : '';
+    $('confirmBox').classList.add('hidden');
+    if (r.attemptsLeft > 0) {
+      $('retryBox').classList.remove('hidden'); $('noRetryBox').classList.add('hidden');
+    } else {
+      $('retryBox').classList.add('hidden'); $('noRetryBox').classList.remove('hidden');
+    }
+    show('screen-score');
+  }
+
+  $('retryBtn').onclick = function () {
+    $('quizErr').textContent = '';
+    startQuiz(currentAttempt + 1);
+  };
+  $('finishBtn').onclick = function () { $('confirmBox').classList.remove('hidden'); };
+  $('confirmNo').onclick = function () { $('confirmBox').classList.add('hidden'); };
+  $('confirmYes').onclick = function () { call('finish', null, showReview, 'scoreErr', $('confirmYes')); };
+  $('finishBtn2').onclick = function () { call('finish', null, showReview, 'scoreErr', $('finishBtn2')); };
+
+  /* ---------- Review ---------- */
+  function loadReview() { call('review', null, showReview, 'loginErr', $('startBtn')); }
+
+  function showReview(r) {
+    $('revWho').textContent = r.name + ' | ' + r.cls;
+    $('revScore').textContent = r.score + ' / ' + r.total + ' (' + Math.round(100 * r.score / r.total) + '%)';
+    $('revNote').textContent = 'Final score from attempt ' + r.countedAttempt + ' of ' + r.attemptsUsed + '. Correct answers are shown only for questions you got wrong.';
+    var list = $('reviewList'); list.innerHTML = '';
+    r.items.forEach(function (it, i) {
+      var card = el('div', 'card');
+      card.appendChild(el('span', 'tag' + (it.type === 'Report' ? ' report' : ''), it.type));
+      card.appendChild(el('p', null, (i + 1) + '. ' + it.prompt)).style.fontWeight = 'bold';
+      card.appendChild(el('div', 'passage', it.passage));
+      card.appendChild(el('p', null, 'Your answer: ' + it.yourLetter + ') ' + it.yourText));
+      if (it.correct) {
+        card.appendChild(el('p', 'res-ok', 'Correct'));
+      } else {
+        card.appendChild(el('p', 'res-bad', 'Incorrect'));
+        var why = el('div', 'why');
+        why.appendChild(el('div', null, 'Correct answer: ' + it.correctLetter + ') ' + it.correctText));
+        why.appendChild(el('div', null, 'Why: ' + it.explanation));
+        card.appendChild(why);
+      }
+      list.appendChild(card);
+    });
+    show('screen-review');
+  }
+
+  /* ---------- PDF ---------- */
+  $('pdfBtn').onclick = function () {
+    $('pdfMsg').textContent = 'Preparing your PDF…';
+    call('pdf', null, function (r) {
+      var bin = atob(r.base64), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      var a = document.createElement('a');
+      a.href = url; a.download = r.fileName; document.body.appendChild(a); a.click(); a.remove();
+      $('pdfMsg').innerHTML = '';
+      var link = el('a', null, 'If the download did not start, click here.');
+      link.href = url; link.download = r.fileName; link.target = '_blank';
+      $('pdfMsg').appendChild(link);
+    }, 'pdfMsg', $('pdfBtn'));
+  };
+</script>
+</body>
+</html>
