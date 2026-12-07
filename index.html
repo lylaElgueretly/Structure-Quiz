@@ -138,8 +138,14 @@
   function api(action, extra) {
     var body = { action: action, student: student };
     for (var k in (extra || {})) body[k] = extra[k];
-    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); })
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 40000) : null;
+    return fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { clearTimeout(timer); return r.json(); }, function (e) {
+        clearTimeout(timer);
+        if (e && e.name === 'AbortError') throw new Error('The results sheet took too long to reply. Please wait a moment and try again.');
+        throw e;
+      })
       .then(function (r) { if (!r.ok) throw new Error(r.error); return r.data; });
   }
   function call(action, extra, ok, errBox, btn) {
