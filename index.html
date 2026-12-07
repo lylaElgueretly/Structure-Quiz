@@ -12,8 +12,8 @@
   h1 { font-size:1.35rem; margin:0 0 6px; }
   .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:0 0 14px; }
   label { display:block; font-weight:bold; margin:10px 0 4px; }
-  input[type=text] { width:100%; padding:9px 10px; font-size:1rem; border:1px solid #bcccdc; border-radius:6px; }
-  button { font-size:1rem; padding:10px 18px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin:6px 8px 0 0; }
+  input[type=text] { width:100%; min-height:48px; padding:10px 12px; font-size:16px; border:1px solid #bcccdc; border-radius:6px; }
+  button { font-size:1rem; min-height:48px; padding:12px 20px; touch-action:manipulation; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; margin:6px 8px 0 0; }
   button.secondary { background:#fff; color:var(--accent); }
   button:disabled { opacity:.55; cursor:default; }
   .muted { color:var(--muted); }
@@ -22,8 +22,8 @@
   .tag { display:inline-block; font-size:.75rem; font-weight:bold; text-transform:uppercase; letter-spacing:.04em; padding:2px 8px; border-radius:10px; background:#e6eefb; color:var(--accent); }
   .tag.report { background:#e8f5ec; color:var(--ok); }
   .passage { background:var(--bg); border-left:4px solid var(--accent); padding:8px 12px; margin:8px 0; font-style:italic; }
-  .opt { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--line); border-radius:6px; margin:6px 0; cursor:pointer; }
-  .opt input { margin-top:3px; }
+  .opt { display:flex; gap:12px; align-items:center; min-height:52px; padding:12px 14px; touch-action:manipulation; -webkit-tap-highlight-color:transparent; border:1px solid var(--line); border-radius:6px; margin:6px 0; cursor:pointer; }
+  .opt input { width:22px; height:22px; flex:none; margin:0; accent-color:var(--accent); }
   .opt.sel { border-color:var(--accent); background:#f0f5fd; }
   .q.missing { border-color:var(--bad); }
   .big { font-size:2rem; font-weight:bold; margin:4px 0; }
@@ -45,9 +45,9 @@
   <!-- Sign in -->
   <div id="screen-login" class="card hidden">
     <label for="name">Full name</label>
-    <input type="text" id="name" autocomplete="off">
+    <input type="text" id="name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false">
     <label for="cls">Class</label>
-    <input type="text" id="cls" autocomplete="off" placeholder="for example 7B">
+    <input type="text" id="cls" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="for example 7B">
     <p class="muted">Type your name and class the same way every time, so all your attempts are recorded together.</p>
     <button id="startBtn">Start</button>
     <div id="loginErr" class="error"></div>
@@ -182,6 +182,10 @@
       });
   }
   window.addEventListener('online', function () { flush(); });
+  // tablets pause pages when the screen locks or the pupil switches app: send waiting clicks on return
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') flush(); else if (inQuiz) keepLocal(); });
+  window.addEventListener('pageshow', function () { flush(); });
+  window.addEventListener('pagehide', function () { if (inQuiz) keepLocal(); });
   window.addEventListener('beforeunload', function (e) {
     if (inQuiz && queue.length) { e.preventDefault(); e.returnValue = ''; }
   });
