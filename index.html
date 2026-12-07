@@ -247,7 +247,7 @@
     var list = $('reviewList'); list.innerHTML = '';
     r.items.forEach(function (it, i) {
       var card = el('div', 'card');
-      card.appendChild(el('span', 'tag' + (it.type === 'Report' ? ' report' : ''), it.type));
+      card.appendChild(el('span', 'tag' + (it.type === 'Report' ? ' report' : ''), it.type + (it.feature ? ': ' + it.feature : '')));
       card.appendChild(el('p', null, (i + 1) + '. ' + it.prompt)).style.fontWeight = 'bold';
       card.appendChild(el('div', 'passage', it.passage));
       card.appendChild(el('p', null, 'Your answer: ' + it.yourLetter + ') ' + it.yourText));
