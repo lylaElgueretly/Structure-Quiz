@@ -146,7 +146,7 @@
 
   /* ---------- Load ---------- */
   if (!API_URL) {
-    fatal('Teacher: open quiz.html in a text editor and paste your Apps Script Web app link (ending in /exec) into API_URL.');
+    fatal('This quiz is not connected to the results sheet yet. Teacher: add your Apps Script Web app link (ending in /exec) to API_URL in index.html.');
   } else {
     api('quiz').then(function (q) {
       QUIZ = q;
