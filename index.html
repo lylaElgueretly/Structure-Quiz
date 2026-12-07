@@ -40,15 +40,11 @@
 
   <!-- Sign in -->
   <div id="screen-login" class="card hidden">
-    <div id="idBox">
-      <label for="sid">Student ID</label>
-      <input type="text" id="sid" autocomplete="off">
-      <p class="muted">Use the same ID every time so all your attempts are recorded together.</p>
-    </div>
     <label for="name">Full name</label>
     <input type="text" id="name" autocomplete="off">
     <label for="cls">Class</label>
-    <input type="text" id="cls" autocomplete="off">
+    <input type="text" id="cls" autocomplete="off" placeholder="for example 7B">
+    <p class="muted">Type your name and class the same way every time, so all your attempts are recorded together.</p>
     <button id="startBtn">Start</button>
     <div id="loginErr" class="error"></div>
   </div>
@@ -162,7 +158,8 @@
 
   /* ---------- Sign in ---------- */
   $('startBtn').onclick = function () {
-    student = { studentId: $('sid').value, name: $('name').value, cls: $('cls').value };
+    var nm = $('name').value.replace(/\s+/g, ' ').trim(), cl = $('cls').value.replace(/\s+/g, '').trim();
+    student = { studentId: (nm && cl) ? (nm + ' ' + cl).toUpperCase() : '', name: nm, cls: cl };
     call('start', null, function (s) {
       student.name = s.name; student.cls = s.cls;
       if (s.revealed) { loadReview(); return; }
