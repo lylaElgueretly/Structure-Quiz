@@ -31,6 +31,10 @@
   .res-ok { color:var(--ok); font-weight:bold; }
   .res-bad { color:var(--bad); font-weight:bold; }
   .why { margin-top:6px; padding:8px 10px; background:#fdf1f0; border-radius:6px; }
+  .savebar { position:sticky; bottom:0; margin:0 0 14px; padding:10px 14px; border-radius:8px; font-weight:bold; background:#e8f5ec; color:var(--ok); border:1px solid #b9dfc4; }
+  .savebar.busy { background:#eef3fb; color:var(--accent); border-color:#c5d5ee; }
+  .savebar.off { background:#fff6e5; color:#8a5a00; border-color:#f0c36d; }
+  .note { background:#eef3fb; border-radius:6px; padding:8px 12px; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -52,7 +56,9 @@
   <!-- Quiz -->
   <div id="screen-quiz" class="hidden">
     <div class="card"><b id="attemptInfo"></b><br><span class="muted">Answer every question, then press Submit. You will see your score, but not which answers were wrong.</span></div>
+    <div id="restoreNote" class="note hidden"></div>
     <div id="questions"></div>
+    <div id="saveBar" class="savebar hidden" role="status"></div>
     <div class="card">
       <button id="submitBtn">Submit answers</button>
       <div id="quizErr" class="error"></div>
@@ -103,6 +109,19 @@
   var student = { studentId: '', name: '', cls: '' };
   var answers = {};
   var currentAttempt = 1;
+  var inQuiz = false;           // true while a pupil is answering
+  var queue = [];               // clicks not yet confirmed by the results sheet
+  var sending = false, retryTimer = null;
+
+  /* ---------- Keeping answers on this device ---------- */
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function load(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  function draftKey() { return 'structureQuiz:draft:' + student.studentId; }
+  function queueKey() { return 'structureQuiz:queue:' + student.studentId; }
+  function keepLocal() {
+    store(draftKey(), { attempt: currentAttempt, answers: answers, updated: Date.now() });
+    store(queueKey(), queue);
+  }
 
   function $(id) { return document.getElementById(id); }
   function show(id) {
@@ -134,6 +153,48 @@
         if (errBox) $(errBox).textContent = m;
       });
   }
+  /* ---------- Sending each click straight away ---------- */
+  function setSave(state, text) {
+    var b = $('saveBar');
+    b.className = 'savebar' + (state === 'ok' ? '' : ' ' + state);
+    b.textContent = text;
+    if (inQuiz) b.classList.remove('hidden');
+  }
+  function flush() {
+    if (sending || !inQuiz) return Promise.resolve();
+    if (!queue.length) { setSave('ok', 'All your answers are saved.'); return Promise.resolve(); }
+    sending = true;
+    var batch = queue.slice();
+    setSave('busy', 'Saving\u2026');
+    return api('save', { attempt: currentAttempt, answers: answers, events: batch })
+      .then(function () {
+        sending = false;
+        queue = queue.slice(batch.length);
+        keepLocal();
+        if (queue.length) return flush();
+        setSave('ok', 'All your answers are saved.');
+      })
+      .catch(function () {
+        sending = false;
+        setSave('off', 'No connection right now. Your answers are kept on this device and will be sent automatically.');
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(flush, 5000);
+      });
+  }
+  window.addEventListener('online', function () { flush(); });
+  window.addEventListener('beforeunload', function (e) {
+    if (inQuiz && queue.length) { e.preventDefault(); e.returnValue = ''; }
+  });
+  function applyAnswers() {
+    QUIZ.questions.forEach(function (q) {
+      var card = $('card-' + q.id);
+      card.querySelectorAll('input').forEach(function (r) {
+        r.checked = (answers[q.id] === r.value);
+        r.parentNode.classList.toggle('sel', r.checked);
+      });
+    });
+  }
+
   function fatal(msg) {
     $('title').textContent = 'The quiz could not load';
     $('subtitle').innerHTML = '';
@@ -164,7 +225,20 @@
       student.name = s.name; student.cls = s.cls;
       if (s.revealed) { loadReview(); return; }
       if (s.attemptsLeft <= 0) { showScore({ score: s.lastScore, total: s.total, attempt: s.attemptsUsed, attemptsLeft: 0 }); return; }
-      startQuiz(s.attemptsUsed + 1);
+      var attemptNo = s.attemptsUsed + 1;
+      // restore: the newer of this device's copy and the copy in the results sheet
+      var local = load(draftKey());
+      var server = s.draft;
+      var restored = null;
+      if (local && local.attempt === attemptNo && (!server || local.updated >= server.savedAt)) restored = local.answers;
+      else if (server) restored = server.answers;
+      queue = (load(queueKey()) || []);
+      if (restored && Object.keys(restored).length) answers = restored;
+      else if (attemptNo === 1) answers = {};
+      startQuiz(attemptNo, s.attemptsUsed ? s.lastScore : null, s.total);
+      var n = Object.keys(answers).length;
+      if (restored && n) { $('restoreNote').textContent = 'Welcome back. Your ' + n + ' saved answer' + (n === 1 ? ' has' : 's have') + ' been restored.'; $('restoreNote').classList.remove('hidden'); }
+      flush();
     }, 'loginErr', $('startBtn'));
   };
 
@@ -182,7 +256,11 @@
         var r = document.createElement('input');
         r.type = 'radio'; r.name = q.id; r.value = o.letter;
         r.onchange = function () {
+          var prev = answers[q.id] || '';
           answers[q.id] = o.letter;
+          queue.push({ q: q.id, a: o.letter, prev: prev, attempt: currentAttempt, t: Date.now() });
+          keepLocal();
+          flush();
           card.classList.remove('missing');
           card.querySelectorAll('.opt').forEach(function (x) { x.classList.remove('sel'); });
           lab.classList.add('sel');
@@ -195,10 +273,15 @@
     });
   }
 
-  function startQuiz(attemptNo) {
+  function startQuiz(attemptNo, lastScore, total) {
     currentAttempt = attemptNo;
-    $('attemptInfo').textContent = 'Attempt ' + attemptNo + ' of ' + QUIZ.maxAttempts;
+    inQuiz = true;
+    $('attemptInfo').textContent = 'Attempt ' + attemptNo + ' of ' + QUIZ.maxAttempts +
+      (lastScore != null ? '. Your previous score: ' + lastScore + ' / ' + total + '.' : '');
+    applyAnswers();
     show('screen-quiz');
+    keepLocal();
+    setSave(queue.length ? 'busy' : 'ok', queue.length ? 'Saving\u2026' : 'All your answers are saved.');
   }
 
   $('submitBtn').onclick = function () {
@@ -209,7 +292,15 @@
       $('card-' + missing[0].id).scrollIntoView({ behavior: 'smooth' });
       return;
     }
-    call('submit', { answers: answers }, showScore, 'quizErr', $('submitBtn'));
+    $('submitBtn').disabled = true;
+    flush().then(function () {
+      call('submit', { answers: answers }, function (r) {
+        inQuiz = false;
+        queue = []; store(queueKey(), null); store(draftKey(), null);
+        $('saveBar').classList.add('hidden'); $('restoreNote').classList.add('hidden');
+        showScore(r);
+      }, 'quizErr', $('submitBtn'));
+    });
   };
 
   /* ---------- Score ---------- */
@@ -231,6 +322,8 @@
   $('retryBtn').onclick = function () {
     $('quizErr').textContent = '';
     startQuiz(currentAttempt + 1);
+    // the second attempt starts from the first attempt's choices; save them as the new draft
+    api('save', { attempt: currentAttempt, answers: answers, events: [] }).catch(function () {});
   };
   $('finishBtn').onclick = function () { $('confirmBox').classList.remove('hidden'); };
   $('confirmNo').onclick = function () { $('confirmBox').classList.add('hidden'); };
